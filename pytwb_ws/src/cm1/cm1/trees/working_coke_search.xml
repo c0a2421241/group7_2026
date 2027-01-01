@@ -1,0 +1,17 @@
+<root>
+  <BehaviorTree ID="working_coke_search">
+    <Sequence name="main_coke_pick_lift">
+      <SetDetector name="set_coke_color_detector" func_name="my_dtcs.d_red" id="None"/>
+      <Watch name="get_coke_front"/>
+      <GoToPose name="move_to_coke_front"/>
+      <ReachObj name="obj_front"/>
+      <Open name="open_gripper"/>
+      <Fit2 name="fit2" distance="[0.175]"/>
+      <Pick name="pick_pose"/>
+      <Mini_Walk name="move_to_catch" target="[11]"/>
+      <Close name="close_gripper"/>
+      <PickUp name="pick_up_coke"/>
+      <ArmHome name="home_p"/>
+    </Sequence>
+  </BehaviorTree>
+</root>
