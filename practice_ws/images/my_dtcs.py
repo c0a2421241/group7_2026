@@ -52,9 +52,25 @@ def d_orange(img):
         return None
 
 def d_red(img):
-    # d_orangeをもとに自作してください。
-    # 自作する際は、下の"pass"を消して記述すること
-    pass
+    # 画像の読み込み
+        draw_img = img.copy() # 元データを書き換えないようにコピーを作成
+        # HSVに変換（色指定はRGBよりHSVの方が扱いやすい）
+        hsv_img = cv2.cvtColor(draw_img, cv2.COLOR_BGR2HSV)
+    
+        # HSV空間での抽出範囲
+        ## ボール
+        lower = np.array([160, 0, 0]) # 色相, 彩度, 明度 の下限
+        upper = np.array([20, 255, 255]) # 色相, 彩度, 明度 の上限
+    
+        # 指定範囲に入る画素を抽出（白が該当部分）
+        mask = inRangeWrap(hsv_img, lower, upper)
+        
+        try:
+            x, y, s = calc_centroid(mask)
+            print(f"{s=}")
+            return x, y
+        except TypeError:
+            return None
 
 def d_blue(img):
     # 自作する際は、下の"pass"を消して記述すること
@@ -94,3 +110,97 @@ def d_circle(img):
     else:
         return None
 
+
+#演習用追加分
+
+import os
+import threading
+import rclpy
+from rclpy.node import Node
+from geometry_msgs.msg import PointStamped
+from sensor_msgs.msg import Image
+from cv_bridge import CvBridge
+import cv2
+import numpy as np
+
+
+def _env_float(name: str, default: float) -> float:
+    val = os.getenv(name)
+    return float(val) if val is not None and val != "" else default
+
+
+def _env_int(name: str, default: int) -> int:
+    val = os.getenv(name)
+    return int(val) if val is not None and val != "" else default
+
+
+class _CokeColorBridgeClient(Node):
+    def __init__(self):
+        super().__init__("my_dtcs_coke_color_client")
+        self.center_topic = os.getenv("COKE_CENTER_TOPIC", "/coke_can/center_px")
+        self.image_topic = os.getenv("CAMERA_COLOR_TOPIC", "/camera/color/image_raw")
+        self.target_frame = os.getenv("ROBOT_BASE_FRAME", "base_link")
+
+        self.latest_center = None
+        self.bridge = CvBridge()
+
+        self.create_subscription(PointStamped, self.center_topic, self._on_center, 10)
+        self.create_subscription(Image, self.image_topic, self._on_image_fallback, 5)
+
+    def _on_center(self, msg: PointStamped):
+        self.latest_center = (float(msg.point.x), float(msg.point.y), float(msg.point.z))
+
+    def _on_image_fallback(self, msg: Image):
+        # /coke_can/center_px が未配信の場合のフォールバック用HSV検出
+        frame = self.bridge.imgmsg_to_cv2(msg, desired_encoding="bgr8")
+        hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+
+        s_min = _env_int("COKE_HSV_S_MIN", 60)
+        v_min = _env_int("COKE_HSV_V_MIN", 35)
+        h1_max = _env_int("COKE_HSV_H1_MAX", 12)
+        h2_min = _env_int("COKE_HSV_H2_MIN", 168)
+
+        m1 = cv2.inRange(hsv, np.array([0, s_min, v_min]), np.array([h1_max, 255, 255]))
+        m2 = cv2.inRange(hsv, np.array([h2_min, s_min, v_min]), np.array([179, 255, 255]))
+        mask = cv2.bitwise_or(m1, m2)
+        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+
+        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        best = None
+        best_area = _env_float("COKE_MIN_AREA_PX", 250.0)
+        for cnt in contours:
+            area = cv2.contourArea(cnt)
+            if area < best_area:
+                continue
+            x, y, w, h = cv2.boundingRect(cnt)
+            if w == 0 or not (1.1 <= (h / float(w)) <= 4.5):
+                continue
+            best_area = area
+            best = (x + w / 2.0, y + h / 2.0, area)
+
+        if best is not None:
+            self.latest_center = best
+
+
+_CLIENT_LOCK = threading.Lock()
+_CLIENT_NODE = None
+
+
+def _get_client() -> _CokeColorBridgeClient:
+    global _CLIENT_NODE
+    with _CLIENT_LOCK:
+        if not rclpy.ok():
+            rclpy.init()
+        if _CLIENT_NODE is None:
+            _CLIENT_NODE = _CokeColorBridgeClient()
+        rclpy.spin_once(_CLIENT_NODE, timeout_sec=0.05)
+        return _CLIENT_NODE
+
+
+def d_coke_color(frame=None, **kwargs):
+    """
+    cm1 SetDetector から呼び出すラッパー。
+    検出時は (cx, cy, area) を返し、未発見時は None を返して BT 側の探索・失敗判定へ渡す。
+    """
+    client = _get_client()
+    return client.latest_center
