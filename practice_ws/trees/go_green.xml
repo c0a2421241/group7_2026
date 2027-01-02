@@ -1,0 +1,18 @@
+<root>
+  <BehaviorTree ID="go_green">
+    <Sequence name="main">
+      <!-- ① 緑の箱の「隣」の座標を目的地に設定 -->
+      <!-- 先ほど実測した緑の箱の中心 (1.843, 0.828) から、y方向にずらした例 -->
+      <SetDestination name="set_green_side" value="[(1.84, 0.40, 0)]"/>
+
+      <!-- ② 設定した「緑の箱の隣」へ移動 -->
+      <GoToPose name="move_to_green_side"/>
+
+      <!-- ③ コーラ缶を置く（配置姿勢に移動＋グリッパーを開く） -->
+      <Place name="place_coke"/>
+
+      <!-- ④ アームを安全な初期姿勢に戻す -->
+      <ArmHome name="home_after_place"/>
+    </Sequence>
+  </BehaviorTree>
+</root>
